@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Source shared functions
-source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/support_functions.bash"
+# Source shared functions (support_functions.bash lives at the repo root, one level above bin/)
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../support_functions.bash"
 
 OLLAMA_DEFAULT_MODEL=${OLLAMA_DEFAULT_MODEL:-llama3.3:70b}
 
