@@ -1876,6 +1876,7 @@ if $TEST; then
 			run_test "Python path hints" test_python_path_hint
 			run_test "Pinned nixpkgs commit" test_nixpkgs_pin
 			run_test "macOS deps make mlx optional" test_macos_deps_make_mlx_optional
+			run_test "Helper scripts load support functions" test_helper_scripts_load_support_functions
 			run_test "Command-line test arguments" test_cli_test_args
 			run_test "Python helper parses" test_python_helper_parses
 
@@ -2435,6 +2436,60 @@ PY
 
 		if ! echo "$darwin_block" | grep -q "ENABLE_MLX"; then
 			echo -e "${RED}❌ Failed: No ENABLE_MLX gate found for mlx deps${NC}"
+			return 1
+		fi
+
+		echo -e "${GREEN}✅ Passed${NC}"
+		return 0
+	}
+
+	test_helper_scripts_load_support_functions() {
+		echo -n "Verifying summarize/translate load support_functions.bash: "
+
+		local bin_dir
+		bin_dir="$(dirname "$(realpath "$SCRIPT_DIR/$SCRIPT_NAME")")"
+		local link_dir
+		link_dir=$(mktemp -d)
+
+		local helper output
+		for helper in summarize translate; do
+			# Run both from bin/ and through a symlink, the way the README says to install them.
+			ln -s "$bin_dir/$helper" "$link_dir/$helper"
+			local path
+			for path in "$bin_dir/$helper" "$link_dir/$helper"; do
+				if ! output=$(bash -c 'source "$1" && declare -F debug validate_ollama_model validate_lm_studio_response' _ "$path" 2>&1); then
+					rm -rf "$link_dir"
+					echo -e "${RED}❌ Failed: sourcing $path did not define the shared functions${NC}"
+					echo "Output: $output"
+					return 1
+				fi
+			done
+		done
+
+		# translate pipes stdin through debug(); without it the request is sent with no content.
+		if ! output=$(printf 'bonjour le monde\n' | DEBUG= bash -c '
+			source "$1"
+			validate_ollama_model() { return 0; }
+			curl() {
+				local payload=""
+				while [ $# -gt 0 ]; do
+					[ "$1" = "-d" ] && { payload="$2"; shift; }
+					shift
+				done
+				jq -n --argjson p "$payload" "{response: \$p.prompt}"
+			}
+			translate -l ollama:stub french
+		' _ "$link_dir/translate" 2>&1); then
+			rm -rf "$link_dir"
+			echo -e "${RED}❌ Failed: translate errored${NC}"
+			echo "Output: $output"
+			return 1
+		fi
+		rm -rf "$link_dir"
+
+		if ! echo "$output" | grep -q "bonjour le monde"; then
+			echo -e "${RED}❌ Failed: translate did not send the piped content${NC}"
+			echo "Output: $output"
 			return 1
 		fi
 
@@ -3037,6 +3092,7 @@ EOF
 	run_test "Cache status reports totals" test_cache_status_reports_totals
 	run_test "Pinned nixpkgs commit" test_nixpkgs_pin
 	run_test "macOS deps make mlx optional" test_macos_deps_make_mlx_optional
+	run_test "Helper scripts load support functions" test_helper_scripts_load_support_functions
 	run_test "GPU flags demand clean pins" test_gpu_flags_require_clean_pin
 fi
 
